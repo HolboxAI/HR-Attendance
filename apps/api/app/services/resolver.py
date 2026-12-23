@@ -276,9 +276,12 @@ def resolve_day(
         day.status = "present"
     elif on_leave:
         day.status = "half_day"
+    elif day.late_minutes > 0 and not is_regularized:
+        # Arrived after grace period expired without approved regularization -> marked Absent
+        day.status = "absent"
+        day.has_exception = True
+        day.exception_note = f"Late arrival ({day.late_minutes}m past grace) - marked Absent"
     elif day.worked_minutes > 0 or (day.first_in and day.last_out and day.punch_count >= 2):
-        # Option 2: Everyone who has come and worked is marked Present.
-        # Late arrival beyond grace is tracked in day.late_minutes without docking them absent.
         day.status = "present"
     elif is_holiday:
         day.status = "holiday"

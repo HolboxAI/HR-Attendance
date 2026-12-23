@@ -289,6 +289,11 @@ def recompute_day(db: Session, employee: Employee, shift_date: date) -> Attendan
     # accepted these two; until now nothing passed them, so approved leave and
     # public holidays both came out as "absent".
     from app.services.leave import is_holiday, leave_fraction_on
+    from app.models.correction import CorrectionRequest
+    from app.models.late_request import LateRequest
+    from app.models.enums import CorrectionStatus
+    from app.models.wfh_request import WFHRequest
+    from app.services.attendance_adjust import latest_for, adjustment_remark
 
     day = db.scalar(
         select(AttendanceDay).where(
@@ -296,7 +301,51 @@ def recompute_day(db: Session, employee: Employee, shift_date: date) -> Attendan
         )
     )
 
-    is_regularized = any(p.source == "manual" for p in punches) or (day is not None and day.is_regularized)
+    is_wfh = employee.is_wfh_enabled
+    if not is_wfh:
+        wfh_req = db.scalar(
+            select(WFHRequest).where(
+                and_(
+                    WFHRequest.employee_id == employee.id,
+                    WFHRequest.shift_date == shift_date,
+                    WFHRequest.status == CorrectionStatus.APPROVED,
+                )
+            )
+        )
+        if wfh_req:
+            is_wfh = True
+
+    late_req = db.scalar(
+        select(LateRequest).where(
+            and_(
+                LateRequest.employee_id == employee.id,
+                LateRequest.shift_date == shift_date,
+                LateRequest.status == CorrectionStatus.APPROVED,
+            )
+        )
+    )
+
+    corr_req = db.scalar(
+        select(CorrectionRequest).where(
+            and_(
+                CorrectionRequest.employee_id == employee.id,
+                CorrectionRequest.shift_date == shift_date,
+                CorrectionRequest.status == CorrectionStatus.APPROVED,
+            )
+        )
+    )
+
+    adj = latest_for(db, [employee.id], shift_date, shift_date).get((employee.id, shift_date))
+
+    has_approved_regularization = bool(
+        any(p.source == "manual" for p in punches)
+        or (late_req is not None)
+        or (corr_req is not None)
+        or (adj is not None)
+        or is_wfh
+    )
+
+    is_regularized = has_approved_regularization or bool(day is not None and day.is_regularized)
 
     resolved = resolve_day(
         punches, policy, shift_date,
@@ -319,50 +368,32 @@ def recompute_day(db: Session, employee: Employee, shift_date: date) -> Attendan
     day.late_minutes = resolved.late_minutes
     day.early_out_minutes = resolved.early_out_minutes
     day.overtime_minutes = resolved.overtime_minutes
-    is_wfh = employee.is_wfh_enabled
-    if not is_wfh:
-        from app.models.wfh_request import WFHRequest
-        from app.models.enums import CorrectionStatus
-        wfh_req = db.scalar(
-            select(WFHRequest).where(
-                and_(
-                    WFHRequest.employee_id == employee.id,
-                    WFHRequest.shift_date == shift_date,
-                    WFHRequest.status == CorrectionStatus.APPROVED,
-                )
-            )
-        )
-        if wfh_req:
-            is_wfh = True
 
     status_val = AttendanceStatus(resolved.status)
     
     # Check if there is an approved Late arrival request for this day
-    from app.models.late_request import LateRequest
-    from app.models.enums import CorrectionStatus
-    late_req = db.scalar(
-        select(LateRequest).where(
-            and_(
-                LateRequest.employee_id == employee.id,
-                LateRequest.shift_date == shift_date,
-                LateRequest.status == CorrectionStatus.APPROVED,
-            )
-        )
-    )
     if late_req:
-        if status_val == AttendanceStatus.ABSENT or status_val == AttendanceStatus.NOT_MARKED:
+        if status_val in (AttendanceStatus.ABSENT, AttendanceStatus.NOT_MARKED):
             status_val = AttendanceStatus.PRESENT
         is_regularized = True
+        resolved.has_exception = False
+        resolved.exception_note = f"Late arrival approved by admin: {late_req.decided_by_name or 'Admin'}"
+
+    if corr_req:
+        if status_val in (AttendanceStatus.ABSENT, AttendanceStatus.NOT_MARKED):
+            status_val = AttendanceStatus.PRESENT
+        is_regularized = True
+        resolved.has_exception = False
 
     # The stored label stays wfh. "Present" is a count the board adds on top,
     # not a second status. is_wfh here is a standing assignment
     # (employee.is_wfh_enabled, left on until HR turns it off) or one approved
     # request for this date. Either way the day is remote work, not office.
-    if is_wfh and status_val == AttendanceStatus.PRESENT:
+    if is_wfh and (status_val == AttendanceStatus.PRESENT or status_val == AttendanceStatus.ABSENT):
         status_val = AttendanceStatus.WFH
+        resolved.has_exception = False
+        resolved.exception_note = None
 
-    from app.services.attendance_adjust import latest_for, adjustment_remark
-    adj = latest_for(db, [employee.id], shift_date, shift_date).get((employee.id, shift_date))
     if adj is not None:
         try:
             status_val = AttendanceStatus(adj.status)

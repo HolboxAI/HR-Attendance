@@ -216,6 +216,7 @@ def run_late_alerts(db: Session, org: Organization, now: datetime) -> list[str]:
 
             # Post alert in Slack tagging employee
             from app.services.slack import post_not_checked_in_alert
+            from app.services.notifications import send_absence_alert_email
             from threading import Thread
             local_start_str = start.strftime("%I:%M %p").lstrip("0")
             Thread(
@@ -230,6 +231,27 @@ def run_late_alerts(db: Session, org: Organization, now: datetime) -> list[str]:
                 ),
                 daemon=True,
             ).start()
+
+            recipient_email = emp.email or (user.email if user is not None else None)
+            if recipient_email:
+                Thread(
+                    target=send_absence_alert_email,
+                    kwargs={
+                        "to_email": recipient_email,
+                        "employee_name": emp.full_name,
+                        "emp_code": emp.emp_code,
+                        "shift_date_label": shift_date.strftime("%a, %d %b %Y"),
+                        "shift_name": _clean_shift_name(group_name) if group_name else None,
+                        "shift_start_str": local_start_str,
+                        "grace_minutes": policy.grace_minutes,
+                        "cc_emails": [
+                            "himesh.ctr@holbox.ai",
+                            "accounting@holbox.ai",
+                            "dhruv@holbox.ai",
+                        ],
+                    },
+                    daemon=True,
+                ).start()
 
             nudged.append(key)
     return nudged

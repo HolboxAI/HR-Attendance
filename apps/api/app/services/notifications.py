@@ -28,6 +28,7 @@ from app.models.employee import User
 from app.models.enums import UserRole
 from app.models.notification import Notification
 from app.services.email_templates import (
+    absence_alert_html,
     leave_request_html,
     day_close_html,
     planned_absence_html,
@@ -349,6 +350,7 @@ def _send_email_task(
     attachment_bytes: bytes | None = None,
     attachment_filename: str | None = None,
     allow_excluded: bool = False,
+    cc_emails: list[str] | None = None,
 ) -> None:
     import smtplib
     from email.mime.text import MIMEText
@@ -365,9 +367,23 @@ def _send_email_task(
     elif is_excluded_notification_email(to_email):
         return
 
+    valid_cc: list[str] = []
+    for cc in (cc_emails or []):
+        cc_clean = (cc or "").strip()
+        if not cc_clean:
+            continue
+        cc_lower = cc_clean.lower()
+        if any(cc_lower.endswith(s) for s in (".local", ".test", ".example", "test.local")):
+            continue
+        if not allow_excluded and is_excluded_notification_email(cc_clean):
+            continue
+        if cc_lower != to_email.lower().strip():
+            valid_cc.append(cc_clean)
+
     if not settings.smtp_host:
         import logging
-        logging.getLogger("boxcode.email").info(f"MOCK EMAIL to {to_email}: {subject} - {body}")
+        cc_info = f" (cc: {', '.join(valid_cc)})" if valid_cc else ""
+        logging.getLogger("boxcode.email").info(f"MOCK EMAIL to {to_email}{cc_info}: {subject} - {body}")
         if html_body:
             logging.getLogger("boxcode.email").info(f"MOCK HTML: {html_body}")
         return
@@ -375,6 +391,8 @@ def _send_email_task(
     msg = MIMEMultipart('mixed')
     msg['From'] = settings.smtp_from or settings.smtp_user or "noreply@boxcode.local"
     msg['To'] = to_email
+    if valid_cc:
+        msg['Cc'] = ", ".join(valid_cc)
     msg['Subject'] = subject
 
     alt_part = MIMEMultipart('alternative')
@@ -749,4 +767,46 @@ def send_signup_approved_to_applicant(
         kwargs={"allow_excluded": True},
         daemon=True,
     ).start()
+
+
+def send_absence_alert_email(
+    *,
+    to_email: str,
+    employee_name: str,
+    shift_date_label: str,
+    shift_start_str: str,
+    grace_minutes: int,
+    emp_code: str | None = None,
+    shift_name: str | None = None,
+    cc_emails: list[str] | None = None,
+) -> None:
+    """Send an absence alert email to an employee who has not checked in past grace."""
+    subject = f"Absence Notice — {shift_date_label}"
+    shift_line = f"Shift: {shift_name}\n" if shift_name else ""
+    plain_body = (
+        f"Hi {employee_name},\n\n"
+        f"You have been marked as Absent for {shift_date_label} due to your absence in the office, "
+        f"as you have not checked in past your {grace_minutes}-minute grace period (shift started at {shift_start_str}).\n"
+        f"{shift_line}"
+        f"Status: ABSENT\n\n"
+        f"If you want your attendance to be regularised, please send a regularisation request from the "
+        f"HRMS Dashboard (https://attendance.holbox.ai) or through Slack with a valid reason. "
+        f"After approval from an admin, you will be marked as Present for today.\n"
+    )
+    html_body = absence_alert_html(
+        employee_name=employee_name,
+        emp_code=emp_code,
+        shift_date_label=shift_date_label,
+        shift_name=shift_name,
+        shift_start_str=shift_start_str,
+        grace_minutes=grace_minutes,
+    )
+    _send_email_task(
+        to_email=to_email,
+        subject=subject,
+        body=plain_body,
+        html_body=html_body,
+        allow_excluded=True,
+        cc_emails=cc_emails,
+    )
 

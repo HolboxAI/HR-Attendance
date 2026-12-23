@@ -649,3 +649,79 @@ def shift_summary_html(
       </div>
     """
     return wrap(inner, title=f"Attendance Summary — {shift_name}", width=1400)
+
+
+def absence_alert_html(
+    *,
+    employee_name: str,
+    shift_date_label: str,
+    shift_start_str: str,
+    grace_minutes: int,
+    emp_code: str | None = None,
+    shift_name: str | None = None,
+) -> str:
+    """Employee absence notice sent after shift start + grace period expires without check-in."""
+    who = f"{employee_name} ({emp_code})" if emp_code else employee_name
+    rows = _detail_row("person", "Employee", who)
+    rows += _detail_row("calendar", "Date", shift_date_label)
+    if shift_name:
+        rows += _detail_row("briefcase", "Shift", shift_name)
+    rows += _detail_row("clock", "Scheduled start", f"{shift_start_str} (grace: {grace_minutes} min)")
+    rows += _detail_row(
+        "check",
+        "Current status",
+        "ABSENT",
+        last=True,
+        value_html=(
+            '<span style="display:inline-block;padding:3px 10px;border-radius:6px;font-size:11px;'
+            'font-weight:800;letter-spacing:0.4px;background:#fef2f2;color:#dc2626;">ABSENT</span>'
+        ),
+    )
+
+    inner = f"""
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td valign="top">
+            <div style="font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#dc2626;">
+              Holbox HRMS &nbsp;&bull;&nbsp; Attendance Alert
+            </div>
+            <h1 style="margin:10px 0 6px 0;font-size:26px;font-weight:800;letter-spacing:-0.4px;color:#0f172a;">
+              Marked Absent in Office
+            </h1>
+            <p style="margin:0;font-size:14px;color:#64748b;line-height:1.5;">
+              Hi {_e(employee_name)}, no check-in was recorded for your scheduled shift today.
+            </p>
+          </td>
+          <td valign="top" align="right" width="190">
+            <div style="display:inline-block;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:12px 14px;text-align:left;">
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;color:#dc2626;">Marked Absent</div>
+              <div style="font-size:12px;color:#991b1b;margin-top:3px;">Grace period expired.</div>
+            </div>
+          </td>
+        </tr>
+      </table>
+
+      <div style="margin:22px 0 8px 0;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#94a3b8;">Shift Details</div>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        {rows}
+      </table>
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 22px 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+        <tr>
+          <td style="padding:16px 18px;">
+            <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:4px;">Next Steps</div>
+            <div style="font-size:13px;color:#475569;line-height:1.55;">
+              You have been marked <strong>Absent</strong> for <strong>{_e(shift_date_label)}</strong> due to your absence in the office, as no check-in was recorded past your <strong>{_e(grace_minutes)}-minute grace period</strong> (shift started at <strong>{_e(shift_start_str)}</strong>).
+            </div>
+            <div style="font-size:13px;color:#475569;line-height:1.55;margin-top:8px;">
+              To regularise your attendance, please submit a regularisation request from the <strong>HRMS Dashboard</strong> (<a href="{PORTAL}" style="color:#2563eb;font-weight:600;text-decoration:none;">{PORTAL}</a>) or through <strong>Slack</strong> with a valid reason. Once approved by an admin, you will be marked <strong>Present</strong> for today.
+            </div>
+          </td>
+        </tr>
+      </table>
+
+      <div style="text-align:center;padding:4px 0 18px 0;">
+        {_btn(PORTAL, "Open HRMS Dashboard &rarr;", bg="#2563eb")}
+      </div>
+    """
+    return wrap(inner, title=f"Absence Notice — {shift_date_label}")

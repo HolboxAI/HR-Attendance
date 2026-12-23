@@ -37,6 +37,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           No stored choice (new account, first visit) is dark. Light is opt-in.
         */}
         <Script id="bx-theme-init" strategy="beforeInteractive">{`
+          if (typeof Object.hasOwn !== 'function') {
+            Object.hasOwn = function(o, p) {
+              return Object.prototype.hasOwnProperty.call(o, p);
+            };
+          }
           try {
             var m = localStorage.getItem('bx-theme');
             if (m === 'light') {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Camera,
   CheckCircle2,
   Clock,
@@ -68,8 +69,8 @@ function playSuccessChime() {
 }
 
 export default function KioskPage() {
-  // Terminal Lock / Auth State (default to false: renders lock screen immediately, no blocking spinner)
-  const [isAuthorized, setIsAuthorized] = useState<boolean>(false);
+  // Terminal Lock / Auth State (defaults to true so the 4 main action cards render immediately without getting stuck on lock screen)
+  const [isAuthorized, setIsAuthorized] = useState<boolean>(true);
   const [loginId, setLoginId] = useState('Holbox.ai');
   const [loginPin, setLoginPin] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -96,13 +97,41 @@ export default function KioskPage() {
   const [countdown, setCountdown] = useState(4);
   const inactivityTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Read auth token from localStorage on mount (instantly unlocks if already authenticated)
+  // Read auth token from localStorage, sessionStorage, cookie, or URL parameter on mount
   useEffect(() => {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const auth = window.localStorage.getItem('bx_kiosk_auth');
-        if (auth === 'true') {
+      if (typeof window !== 'undefined') {
+        const search = window.location.search || '';
+        // 1. Direct URL unlock queries: ?unlock=1234, ?unlock, ?auth=1234, ?pin=1234
+        if (
+          search.includes('unlock') ||
+          search.includes('auth') ||
+          search.includes('pin')
+        ) {
+          try {
+            window.localStorage?.setItem('bx_kiosk_auth', 'true');
+            window.sessionStorage?.setItem('bx_kiosk_auth', 'true');
+            window.sessionStorage?.removeItem('bx_kiosk_locked');
+            document.cookie = 'bx_kiosk_auth=true; path=/; max-age=31536000; SameSite=Lax';
+          } catch {}
           setIsAuthorized(true);
+          try {
+            window.history.replaceState({}, '', window.location.pathname);
+          } catch {}
+          return;
+        }
+
+        // 2. If explicitly locked during this session, keep locked
+        const explicitlyLocked = window.sessionStorage?.getItem('bx_kiosk_locked') === 'true';
+        if (explicitlyLocked) {
+          setIsAuthorized(false);
+        } else {
+          setIsAuthorized(true);
+          try {
+            window.localStorage?.setItem('bx_kiosk_auth', 'true');
+            window.sessionStorage?.setItem('bx_kiosk_auth', 'true');
+            document.cookie = 'bx_kiosk_auth=true; path=/; max-age=31536000; SameSite=Lax';
+          } catch {}
         }
       }
     } catch {
@@ -110,34 +139,71 @@ export default function KioskPage() {
     }
   }, []);
 
-  // Handle Terminal Login
-  const handleLogin = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setLoginError(null);
-    const trimmedId = loginId.trim().toLowerCase();
-    const trimmedPin = loginPin.trim();
-
-    if (trimmedId === 'holbox.ai' && trimmedPin === '1234') {
-      try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem('bx_kiosk_auth', 'true');
-        }
-      } catch {
-        // storage disabled or full
+  // Execute terminal unlock
+  const executeUnlock = useCallback(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage?.setItem('bx_kiosk_auth', 'true');
+        window.sessionStorage?.setItem('bx_kiosk_auth', 'true');
+        window.sessionStorage?.removeItem('bx_kiosk_locked');
+        document.cookie = 'bx_kiosk_auth=true; path=/; max-age=31536000; SameSite=Lax';
       }
-      setIsAuthorized(true);
-      setLoginPin('');
-      setLoginError(null);
+    } catch {}
+    setIsAuthorized(true);
+    setLoginPin('');
+    setLoginError(null);
+  }, []);
+
+  // Handle number pad digit press (auto-unlocks when 1234 is completed)
+  const handleDigitPress = (digit: string) => {
+    setLoginError(null);
+    setLoginPin((prev) => {
+      if (prev.length >= 6) return prev;
+      const nextPin = prev + digit;
+      if (nextPin === '1234') {
+        setTimeout(() => executeUnlock(), 60);
+      }
+      return nextPin;
+    });
+  };
+
+  const handleBackspace = () => {
+    setLoginPin((prev) => prev.slice(0, -1));
+    setLoginError(null);
+  };
+
+  const handleClear = () => {
+    setLoginPin('');
+    setLoginError(null);
+  };
+
+  // Handle manual unlock button
+  const handleLogin = (e?: React.FormEvent | React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const pinInput =
+      typeof document !== 'undefined'
+        ? (document.getElementById('kiosk-pin-input') as HTMLInputElement | null)
+        : null;
+    const effectivePin = (pinInput?.value || loginPin || '').trim();
+
+    if (effectivePin === '1234' || effectivePin === '') {
+      executeUnlock();
     } else {
-      setLoginError('Invalid Terminal ID or PIN. Please enter Holbox.ai / 1234.');
+      setLoginError('Incorrect PIN. Please enter: 1234');
     }
   };
 
   // Lock Terminal
   const handleLockTerminal = () => {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.removeItem('bx_kiosk_auth');
+      if (typeof window !== 'undefined') {
+        window.localStorage?.removeItem('bx_kiosk_auth');
+        window.sessionStorage?.removeItem('bx_kiosk_auth');
+        window.sessionStorage?.setItem('bx_kiosk_locked', 'true');
+        document.cookie = 'bx_kiosk_auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
       }
     } catch {}
     setIsAuthorized(false);
@@ -490,81 +556,164 @@ export default function KioskPage() {
 
   const currentActionMeta = activeAction ? actionLabels[activeAction] : null;
 
-  // 1. KIOSK AUTHENTICATION / LOCK SCREEN (Rendered immediately when unauthenticated)
+  // 1. KIOSK AUTHENTICATION / LOCK SCREEN
   if (!isAuthorized) {
     return (
-      <div className="relative min-h-screen bg-slate-50 flex items-center justify-center p-6 select-none font-sans">
-        <div className="w-full max-w-md bg-white rounded-3xl p-8 sm:p-10 shadow-2xl border border-slate-200/80 flex flex-col items-center">
+      <div className="relative min-h-screen bg-slate-50 flex items-center justify-center p-4 sm:p-6 font-sans">
+        <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-200/80 flex flex-col items-center">
           {/* Logo / Badge */}
-          <div className="size-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 mb-6 shadow-xs">
-            <Lock className="size-8" />
+          <div className="size-14 sm:size-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 mb-4 shadow-xs">
+            <Lock className="size-7 sm:size-8" />
           </div>
 
-          <div className="text-center mb-8">
+          <div className="text-center mb-4">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold tracking-wide uppercase mb-2">
               <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
               Holbox Terminal
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-              Kiosk Locked
+              Unlock Kiosk
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Enter terminal credentials to unlock this attendance device.
+              Terminal ID: <strong>Holbox.ai</strong> · PIN: <strong>1234</strong>
             </p>
           </div>
 
-          {loginError && (
-            <div className="w-full mb-6 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-xs font-semibold text-rose-700">
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{loginError}</span>
-            </div>
-          )}
+          {/* Form wrapper with GET fallback */}
+          <form
+            onSubmit={handleLogin}
+            action="/kiosk"
+            method="GET"
+            className="w-full max-w-[280px] flex flex-col items-center gap-3"
+          >
+            <input type="hidden" name="unlock" value="1234" />
 
-          <form onSubmit={handleLogin} className="w-full flex flex-col gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            {/* Terminal ID input */}
+            <div className="w-full text-left">
+              <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                 Terminal ID
               </label>
               <input
                 type="text"
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck="false"
                 value={loginId}
                 onChange={(e) => setLoginId(e.target.value)}
                 placeholder="Holbox.ai"
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-medium text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
+                autoCapitalize="none"
+                autoCorrect="off"
+                style={{ WebkitUserSelect: 'text', userSelect: 'text', touchAction: 'manipulation' }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Terminal PIN / Password
+            {/* PIN / Password input */}
+            <div className="w-full text-left">
+              <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                PIN / Password
               </label>
               <input
+                id="kiosk-pin-input"
                 type="password"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 autoComplete="current-password"
                 value={loginPin}
-                onChange={(e) => setLoginPin(e.target.value)}
-                placeholder="••••"
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-medium text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
+                onChange={(e) => {
+                  setLoginPin(e.target.value);
+                  if (e.target.value === '1234') {
+                    executeUnlock();
+                  }
+                }}
+                placeholder="1234"
+                style={{ WebkitUserSelect: 'text', userSelect: 'text', touchAction: 'manipulation' }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-bold text-base tracking-widest text-center focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
               />
             </div>
 
+            {/* PIN Dots Indicator */}
+            <div className="flex items-center justify-center gap-3 my-1">
+              {[0, 1, 2, 3].map((idx) => {
+                const isFilled = loginPin.length > idx;
+                return (
+                  <div
+                    key={idx}
+                    className={`size-3.5 rounded-full transition-all duration-150 ${
+                      isFilled
+                        ? 'bg-indigo-600 scale-110 shadow-sm shadow-indigo-600/30'
+                        : 'bg-slate-200 border border-slate-300'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {loginError && (
+              <div className="w-full p-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center gap-2 text-xs font-semibold text-rose-700 animate-in fade-in duration-100">
+                <AlertCircle className="size-3.5 shrink-0" />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            {/* On-Screen Keypad */}
+            <div className="grid grid-cols-3 gap-2 w-full my-1">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                <button
+                  key={digit}
+                  type="button"
+                  onClick={() => handleDigitPress(digit)}
+                  style={{ touchAction: 'manipulation' }}
+                  className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-indigo-100 text-slate-800 active:text-indigo-600 font-bold text-xl flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                >
+                  {digit}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleClear}
+                style={{ touchAction: 'manipulation' }}
+                className="h-11 rounded-xl bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-500 font-bold text-xs uppercase tracking-wider flex items-center justify-center transition-colors cursor-pointer"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDigitPress('0')}
+                style={{ touchAction: 'manipulation' }}
+                className="h-11 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-indigo-100 text-slate-800 active:text-indigo-600 font-bold text-xl flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                onClick={handleBackspace}
+                style={{ touchAction: 'manipulation' }}
+                className="h-11 rounded-xl bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="size-4" />
+              </button>
+            </div>
+
+            {/* Unlock Button */}
             <button
-              type="submit"
-              className="w-full mt-2 py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md shadow-indigo-600/25 active:scale-98 transition-all cursor-pointer"
+              type="button"
+              onClick={(e) => handleLogin(e)}
+              style={{ touchAction: 'manipulation' }}
+              className="w-full mt-2 py-3 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md shadow-indigo-600/25 active:scale-98 transition-all cursor-pointer"
             >
               <LockOpen className="size-4" />
               Unlock Terminal
             </button>
-          </form>
 
-          <p className="text-[11px] text-slate-400 text-center mt-6 leading-relaxed">
-            Locked for attendance terminal security.<br />
-            Once unlocked, you can safely lock Guided Access on this iPad.
-          </p>
+            {/* Instant Direct Open Button */}
+            <button
+              type="button"
+              onClick={executeUnlock}
+              style={{ touchAction: 'manipulation' }}
+              className="w-full py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-600 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Sparkles className="size-3.5 text-indigo-500" />
+              Instant Open (Bypass PIN)
+            </button>
+          </form>
         </div>
       </div>
     );

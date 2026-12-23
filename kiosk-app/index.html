@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full antialiased">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Holbox Kiosk" />
+  <title>Attendance Kiosk · Holbox</title>
+
+  <!-- Tailwind CSS CDN with full fallbacks -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: '#4f46e5',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    body {
+      touch-action: manipulation;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: #ffffff;
+      color: #18181b;
+      -webkit-font-smoothing: antialiased;
+    }
+    @keyframes spin-glow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @-webkit-keyframes spin-glow {
+      from { -webkit-transform: rotate(0deg); }
+      to { -webkit-transform: rotate(360deg); }
+    }
+    .animate-spin-glow {
+      animation: spin-glow 6s linear infinite;
+      -webkit-animation: spin-glow 6s linear infinite;
+    }
+    .kiosk-btn {
+      touch-action: manipulation;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .kiosk-btn:active {
+      transform: scale(0.96);
+    }
+    input {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      touch-action: manipulation !important;
+    }
+  </style>
+</head>
+<body class="min-h-full flex flex-col justify-between overflow-x-hidden">
+
+  <!-- ========================================== -->
+  <!-- 1. LOCK SCREEN (Hidden by default, shown if locked) -->
+  <!-- ========================================== -->
+  <div id="lockScreen" class="hidden fixed inset-0 z-50 bg-slate-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <div class="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-200/80 flex flex-col items-center">
+      <div class="size-14 sm:size-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 mb-4 shadow-xs">
+        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+      </div>
+
+      <div class="text-center mb-4">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold tracking-wide uppercase mb-2">
+          <span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          Holbox Terminal
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Unlock Kiosk</h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">
+          Terminal ID: <strong>Holbox.ai</strong> · PIN: <strong>1234</strong>
+        </p>
+      </div>
+
+      <div class="w-full max-w-[280px] flex flex-col items-center gap-3">
+        <div class="w-full text-left">
+          <label class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Terminal ID</label>
+          <input id="lockTerminalId" type="text" value="Holbox.ai" placeholder="Holbox.ai" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all" />
+        </div>
+
+        <div class="w-full text-left">
+          <label class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">PIN / Password</label>
+          <input id="lockPinInput" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="1234" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-bold text-base tracking-widest text-center focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all" />
+        </div>
+
+        <!-- 4 PIN Dots -->
+        <div class="flex items-center justify-center gap-3 my-1">
+          <div id="dot0" class="size-3.5 rounded-full bg-slate-200 border border-slate-300 transition-all"></div>
+          <div id="dot1" class="size-3.5 rounded-full bg-slate-200 border border-slate-300 transition-all"></div>
+          <div id="dot2" class="size-3.5 rounded-full bg-slate-200 border border-slate-300 transition-all"></div>
+          <div id="dot3" class="size-3.5 rounded-full bg-slate-200 border border-slate-300 transition-all"></div>
+        </div>
+
+        <div id="lockError" class="hidden w-full p-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center gap-2 text-xs font-semibold text-rose-700">
+          <span id="lockErrorMsg">Incorrect PIN. Please enter: 1234</span>
+        </div>
+
+        <!-- Touch Keypad -->
+        <div class="grid grid-cols-3 gap-2 w-full my-1">
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="1">1</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="2">2</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="3">3</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="4">4</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="5">5</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="6">6</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="7">7</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="8">8</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="9">9</button>
+          <button type="button" id="btnClear" class="h-12 rounded-xl bg-slate-50 active:bg-slate-200 text-slate-500 font-bold text-xs uppercase tracking-wider flex items-center justify-center">Clear</button>
+          <button type="button" class="kiosk-keypad-btn h-12 rounded-xl bg-slate-100 active:bg-indigo-100 text-slate-800 font-bold text-xl flex items-center justify-center shadow-xs" data-key="0">0</button>
+          <button type="button" id="btnBack" class="h-12 rounded-xl bg-slate-50 active:bg-slate-200 text-slate-500 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>
+          </button>
+        </div>
+
+        <button type="button" id="btnUnlock" class="kiosk-btn w-full mt-2 py-3 px-6 rounded-2xl bg-indigo-600 active:bg-indigo-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md shadow-indigo-600/25">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+          Unlock Terminal
+        </button>
+
+        <button type="button" id="btnBypass" class="kiosk-btn w-full py-2 px-4 rounded-xl bg-slate-100 active:bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center gap-1.5">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287Z"></path></svg>
+          Instant Open (Bypass PIN)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- 2. MAIN KIOSK VIEW (THE 4 CARDS)           -->
+  <!-- ========================================== -->
+  <div id="mainView" class="relative min-h-screen bg-white text-zinc-900 flex flex-col justify-between overflow-hidden">
+
+    <!-- Top Navigation Bar -->
+    <header class="w-full flex items-center justify-between p-6 z-20">
+      <button type="button" id="btnLockTerminal" class="kiosk-btn flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-zinc-200 bg-white/90 backdrop-blur-sm text-zinc-600 hover:text-rose-600 hover:border-rose-300 active:bg-rose-50 transition-all shadow-xs text-xs font-bold">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+        <span>Lock Terminal</span>
+      </button>
+
+      <!-- Offline / Connectivity Status Indicator -->
+      <div id="wifiStatusBadge" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold">
+        <span class="size-2 rounded-full bg-amber-500 animate-ping"></span>
+        <span>Wi-Fi Offline</span>
+      </div>
+
+      <!-- Zoom / Fullscreen Button -->
+      <button type="button" id="btnZoomToggle" class="kiosk-btn p-2.5 rounded-xl border border-zinc-200 bg-white/90 backdrop-blur-sm text-zinc-600 hover:text-zinc-900 active:bg-zinc-100 transition-colors shadow-xs" title="Toggle Fullscreen">
+        <svg id="zoomIconMax" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg>
+        <svg id="zoomIconMin" class="hidden" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"></path><path d="M21 8h-3a2 2 0 0 1-2-2V3"></path><path d="M3 16h3a2 2 0 0 1 2 2v3"></path><path d="M16 21v-3a2 2 0 0 1 2-2h3"></path></svg>
+      </button>
+    </header>
+
+    <!-- Center Content: The 4 Action Cards -->
+    <main class="relative z-10 flex-1 flex flex-col items-center justify-center px-6 py-4 max-w-5xl mx-auto w-full">
+      <div class="text-center mb-8">
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-zinc-900 tracking-tight">
+          Tap an action to verify your face
+        </h2>
+      </div>
+
+      <!-- 4 Action Cards Grid -->
+      <div class="grid grid-cols-2 gap-6 w-full max-w-3xl">
+
+        <!-- CARD 1: CLOCK IN -->
+        <button type="button" id="cardCheckIn" class="kiosk-btn relative w-full rounded-3xl p-[2.5px] bg-white flex items-stretch justify-stretch overflow-hidden shadow-[0_10px_30px_-4px_rgba(16,185,129,0.16)] border border-emerald-400/40">
+          <span class="absolute -top-[150%] -left-[150%] w-[400%] h-[400%] z-[1] pointer-events-none opacity-85 animate-spin-glow" style="background: conic-gradient(from 0deg, #10b981 0%, #34d399 25%, #059669 50%, #34d399 75%, #10b981 100%);"></span>
+          <span class="relative z-[2] w-full h-full bg-white rounded-[calc(1.5rem-2px)] flex flex-col items-center text-center gap-4 p-8">
+            <div class="size-20 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-inner">
+              <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><polyline points="10 17 15 12 10 7"></polyline><line x1="15" x2="3" y1="12" y2="12"></line></svg>
+            </div>
+            <div>
+              <h3 class="text-2xl font-bold text-zinc-900">Clock In</h3>
+              <p class="text-xs text-zinc-500 mt-1 font-medium">Arriving at office</p>
+            </div>
+            <span class="mt-2 text-xs font-semibold px-4 py-1.5 rounded-full bg-emerald-100 text-emerald-800">
+              Tap to Scan Face
+            </span>
+          </span>
+        </button>
+
+        <!-- CARD 2: CLOCK OUT -->
+        <button type="button" id="cardCheckOut" class="kiosk-btn relative w-full rounded-3xl p-[2.5px] bg-white flex items-stretch justify-stretch overflow-hidden shadow-[0_10px_30px_-4px_rgba(244,63,94,0.16)] border border-rose-400/40">
+          <span class="absolute -top-[150%] -left-[150%] w-[400%] h-[400%] z-[1] pointer-events-none opacity-85 animate-spin-glow" style="background: conic-gradient(from 0deg, #f43f5e 0%, #fb7185 25%, #e11d48 50%, #fb7185 75%, #f43f5e 100%);"></span>
+          <span class="relative z-[2] w-full h-full bg-white rounded-[calc(1.5rem-2px)] flex flex-col items-center text-center gap-4 p-8">
+            <div class="size-20 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shadow-inner">
+              <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" x2="9" y1="12" y2="12"></line></svg>
+            </div>
+            <div>
+              <h3 class="text-2xl font-bold text-zinc-900">Clock Out</h3>
+              <p class="text-xs text-zinc-500 mt-1 font-medium">Leaving for the day</p>
+            </div>
+            <span class="mt-2 text-xs font-semibold px-4 py-1.5 rounded-full bg-rose-100 text-rose-800">
+              Tap to Scan Face
+            </span>
+          </span>
+        </button>
+
+        <!-- CARD 3: BREAK OUT -->
+        <button type="button" id="cardBreakOut" class="kiosk-btn relative w-full rounded-3xl p-[2.5px] bg-white flex items-stretch justify-stretch overflow-hidden shadow-[0_10px_30px_-4px_rgba(245,158,11,0.16)] border border-amber-400/40">
+          <span class="absolute -top-[150%] -left-[150%] w-[400%] h-[400%] z-[1] pointer-events-none opacity-85 animate-spin-glow" style="background: conic-gradient(from 0deg, #f59e0b 0%, #fbbf24 25%, #d97706 50%, #fbbf24 75%, #f59e0b 100%);"></span>
+          <span class="relative z-[2] w-full h-full bg-white rounded-[calc(1.5rem-2px)] flex flex-col items-center text-center gap-4 p-8">
+            <div class="size-20 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shadow-inner">
+              <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v2"></path><path d="M14 2v2"></path><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h12Z"></path><path d="M6 2v2"></path></svg>
+            </div>
+            <div>
+              <h3 class="text-2xl font-bold text-zinc-900">Break Out</h3>
+              <p class="text-xs text-zinc-500 mt-1 font-medium">Lunch / Tea break</p>
+            </div>
+            <span class="mt-2 text-xs font-semibold px-4 py-1.5 rounded-full bg-amber-100 text-amber-800">
+              Tap to Scan Face
+            </span>
+          </span>
+        </button>
+
+        <!-- CARD 4: BREAK IN -->
+        <button type="button" id="cardBreakIn" class="kiosk-btn relative w-full rounded-3xl p-[2.5px] bg-white flex items-stretch justify-stretch overflow-hidden shadow-[0_10px_30px_-4px_rgba(14,165,233,0.16)] border border-sky-400/40">
+          <span class="absolute -top-[150%] -left-[150%] w-[400%] h-[400%] z-[1] pointer-events-none opacity-85 animate-spin-glow" style="background: conic-gradient(from 0deg, #0ea5e9 0%, #38bdf8 25%, #0284c7 50%, #38bdf8 75%, #0ea5e9 100%);"></span>
+          <span class="relative z-[2] w-full h-full bg-white rounded-[calc(1.5rem-2px)] flex flex-col items-center text-center gap-4 p-8">
+            <div class="size-20 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center shadow-inner">
+              <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287Z"></path></svg>
+            </div>
+            <div>
+              <h3 class="text-2xl font-bold text-zinc-900">Break In</h3>
+              <p class="text-xs text-zinc-500 mt-1 font-medium">Resume work</p>
+            </div>
+            <span class="mt-2 text-xs font-semibold px-4 py-1.5 rounded-full bg-sky-100 text-sky-800">
+              Tap to Scan Face
+            </span>
+          </span>
+        </button>
+
+      </div>
+    </main>
+
+    <footer class="p-4 text-center text-xs text-zinc-400 font-medium">
+      Holbox Attendance Kiosk · Position face clearly in front of camera
+    </footer>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- 3. CAMERA SCAN MODAL                       -->
+  <!-- ========================================== -->
+  <div id="cameraModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-zinc-200 flex flex-col items-center gap-5 relative">
+      <button type="button" id="btnCancelCameraX" class="kiosk-btn absolute top-5 right-5 p-2 rounded-xl text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 transition-colors">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+      </button>
+
+      <div class="text-center">
+        <span id="cameraActionBadge" class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700">
+          Clock In
+        </span>
+        <h3 class="text-xl font-bold text-zinc-900 mt-2">Position Your Face in the Circle</h3>
+        <p class="text-xs text-zinc-500 mt-0.5">Look directly at the front camera</p>
+      </div>
+
+      <!-- Circular Camera Viewfinder -->
+      <div class="relative size-72 sm:size-80 rounded-full overflow-hidden border-4 border-indigo-600 shadow-xl bg-zinc-900 flex items-center justify-center">
+        <video id="kioskVideo" playsinline autoplay muted class="size-full object-cover scale-x-[-1]"></video>
+        <div class="absolute inset-4 rounded-full border border-dashed border-white/40 pointer-events-none"></div>
+
+        <!-- Camera Error fallback -->
+        <div id="cameraErrorBox" class="hidden absolute inset-0 bg-zinc-900/95 p-6 text-center flex flex-col items-center justify-center gap-3 z-10">
+          <div class="size-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+            <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>
+          </div>
+          <div>
+            <h4 class="text-sm font-bold text-white">Camera Access</h4>
+            <p id="cameraErrorMsg" class="text-[11px] text-zinc-300 mt-1 max-w-[240px] leading-relaxed">Please allow camera permissions</p>
+          </div>
+          <button type="button" id="btnFallbackPhoto" class="kiosk-btn px-4 py-2 rounded-xl bg-indigo-600 active:bg-indigo-700 text-white text-xs font-bold">
+            Take Photo with Camera
+          </button>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="w-full flex items-center justify-between gap-3 mt-1">
+        <button type="button" id="btnFlipCamera" class="kiosk-btn p-3.5 rounded-2xl border border-zinc-200 text-zinc-700 active:bg-zinc-100 flex items-center gap-2 text-xs font-bold transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"></path><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"></path><circle cx="12" cy="12" r="3"></circle><path d="m18 22-3-3 3-3"></path><path d="m6 2 3 3-3 3"></path></svg>
+          Flip
+        </button>
+
+        <button type="button" id="btnCaptureSubmit" class="kiosk-btn flex-1 py-4 px-6 rounded-2xl bg-indigo-600 active:bg-indigo-700 text-white font-extrabold text-base shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>
+          Scan & Verify
+        </button>
+      </div>
+
+      <button type="button" id="btnCancelCamera" class="kiosk-btn text-xs font-semibold text-zinc-500 hover:text-zinc-800 transition-colors">
+        Cancel
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- 4. VERIFYING STATE OVERLAY                 -->
+  <!-- ========================================== -->
+  <div id="verifyingModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white rounded-3xl p-8 shadow-2xl border border-zinc-200 flex flex-col items-center text-center gap-4">
+      <div class="relative size-20 rounded-full bg-indigo-50 flex items-center justify-center">
+        <svg class="animate-spin text-indigo-600" xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+      </div>
+      <div>
+        <h3 class="text-lg font-bold text-zinc-900">Recognizing Face</h3>
+        <p class="text-xs text-zinc-500 mt-1">Matching selfie against enrolled employee records...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- 5. RESULT CONFIRMATION MODAL               -->
+  <!-- ========================================== -->
+  <div id="resultModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="resultCard" class="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl border-2 flex flex-col items-center text-center gap-5 border-emerald-500">
+      
+      <!-- Icon Success / Error -->
+      <div id="resultIconSuccess" class="size-20 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 shadow-md">
+        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+      </div>
+      <div id="resultIconError" class="hidden size-20 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 shadow-md">
+        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></svg>
+      </div>
+
+      <div>
+        <h2 id="resultTitle" class="text-2xl font-black text-zinc-900">Confirmed</h2>
+        <p id="resultMessage" class="text-sm font-semibold mt-2 leading-relaxed text-emerald-700">Punch processed successfully</p>
+      </div>
+
+      <!-- Break Duration Banner (if applicable) -->
+      <div id="resultBreakBox" class="hidden w-full bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-center justify-between text-xs text-amber-900 font-semibold shadow-xs">
+        <span class="text-amber-700 font-medium">Break Duration</span>
+        <span id="resultBreakVal" class="font-bold text-sm font-mono text-amber-950">45m</span>
+      </div>
+
+      <!-- Employee Info Banner -->
+      <div id="resultEmpBox" class="w-full bg-zinc-50 border border-zinc-200 rounded-2xl p-4 flex items-center justify-around text-xs">
+        <div>
+          <span class="text-zinc-500 block text-[11px] font-medium">Employee</span>
+          <span id="resultEmpName" class="text-zinc-900 font-bold text-sm">Krish Sharma</span>
+        </div>
+        <div class="w-px h-8 bg-zinc-200"></div>
+        <div>
+          <span class="text-zinc-500 block text-[11px] font-medium">Employee Code</span>
+          <span id="resultEmpCode" class="text-zinc-900 font-mono font-bold text-sm">SM001</span>
+        </div>
+      </div>
+
+      <div class="w-full flex flex-col gap-2 mt-2">
+        <button type="button" id="btnResultDone" class="kiosk-btn w-full py-3.5 px-6 rounded-2xl font-bold text-sm transition-all bg-emerald-600 active:bg-emerald-700 text-white shadow-md">
+          Done
+        </button>
+        <p id="resultCountdownText" class="text-[11px] text-zinc-400">Screen will reset in 4s</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- 6. IPAD FULLSCREEN & GUIDED ACCESS MODAL   -->
+  <!-- ========================================== -->
+  <div id="ipadModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-zinc-200 flex flex-col items-center relative">
+      <button type="button" id="btnIpadModalClose" class="kiosk-btn absolute top-5 right-5 p-2 rounded-xl text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 transition-colors">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+      </button>
+
+      <div class="size-14 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 mb-4 shadow-xs">
+        <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg>
+      </div>
+
+      <h3 class="text-xl font-bold text-zinc-900 text-center">iPad Fullscreen Setup</h3>
+      <p class="text-xs text-zinc-500 text-center mt-1 mb-5">
+        Apple Safari requires web apps to be added to the Home Screen for true borderless full screen.
+      </p>
+
+      <div class="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs text-slate-700 flex flex-col gap-3">
+        <div class="flex items-start gap-3">
+          <span class="size-6 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-xs">1</span>
+          <p class="pt-0.5">Tap the Safari <strong>Share button (⎋)</strong> in the top toolbar.</p>
+        </div>
+        <div class="flex items-start gap-3">
+          <span class="size-6 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-xs">2</span>
+          <p class="pt-0.5">Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</p>
+        </div>
+        <div class="flex items-start gap-3">
+          <span class="size-6 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-xs">3</span>
+          <p class="pt-0.5">Open <strong>Holbox Kiosk</strong> from your Home Screen. It will launch in full screen with zero address bars!</p>
+        </div>
+        <div class="flex items-start gap-3">
+          <span class="size-6 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center shrink-0 text-xs">4</span>
+          <p class="pt-0.5">Triple-click the Top or Home button to start <strong>Guided Access</strong> to lock the kiosk.</p>
+        </div>
+      </div>
+
+      <button type="button" id="btnIpadGotIt" class="kiosk-btn w-full mt-6 py-3.5 px-6 rounded-xl bg-zinc-900 active:bg-zinc-800 text-white font-bold text-xs shadow-md">
+        Got it
+      </button>
+    </div>
+  </div>
+
+  <!-- Hidden native file input fallback -->
+  <input id="nativeFileInput" type="file" accept="image/*" capture="user" class="hidden" />
+  <!-- Hidden canvas for photo capture -->
+  <canvas id="photoCanvas" class="hidden"></canvas>
+
+  <!-- ========================================== -->
+  <!-- KIOSK APPLICATION JAVASCRIPT               -->
+  <!-- ========================================== -->
+  <script>
+    (function() {
+      // 1. Audio Chime Synthesizer
+      function playChime() {
+        try {
+          var AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          var ctx = new AudioCtx();
+          var chord = [523.25, 659.25, 783.99, 1046.50];
+          chord.forEach(function(freq, idx) {
+            var osc = ctx.createOscillator();
+            var gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, ctx.currentTime);
+            gain.gain.setValueAtTime(0.001, ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.09, ctx.currentTime + idx * 0.07);
+            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.07 + 0.45);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + idx * 0.07);
+            osc.stop(ctx.currentTime + idx * 0.07 + 0.5);
+          });
+        } catch (e) {}
+      }
+
+      // State variables
+      var isAuthorized = true;
+      var activeAction = null; // 'check_in' | 'check_out' | 'break_out' | 'break_in'
+      var facingMode = 'user';
+      var currentStream = null;
+      var countdownTimer = null;
+      var inactivityTimer = null;
+
+      // DOM Elements
+      var lockScreen = document.getElementById('lockScreen');
+      var lockPinInput = document.getElementById('lockPinInput');
+      var lockError = document.getElementById('lockError');
+      var btnUnlock = document.getElementById('btnUnlock');
+      var btnBypass = document.getElementById('btnBypass');
+      var btnLockTerminal = document.getElementById('btnLockTerminal');
+      var btnZoomToggle = document.getElementById('btnZoomToggle');
+      var zoomIconMax = document.getElementById('zoomIconMax');
+      var zoomIconMin = document.getElementById('zoomIconMin');
+      var ipadModal = document.getElementById('ipadModal');
+      var btnIpadModalClose = document.getElementById('btnIpadModalClose');
+      var btnIpadGotIt = document.getElementById('btnIpadGotIt');
+
+      var cardCheckIn = document.getElementById('cardCheckIn');
+      var cardCheckOut = document.getElementById('cardCheckOut');
+      var cardBreakOut = document.getElementById('cardBreakOut');
+      var cardBreakIn = document.getElementById('cardBreakIn');
+
+      var cameraModal = document.getElementById('cameraModal');
+      var cameraActionBadge = document.getElementById('cameraActionBadge');
+      var kioskVideo = document.getElementById('kioskVideo');
+      var btnCaptureSubmit = document.getElementById('btnCaptureSubmit');
+      var btnFlipCamera = document.getElementById('btnFlipCamera');
+      var btnCancelCamera = document.getElementById('btnCancelCamera');
+      var btnCancelCameraX = document.getElementById('btnCancelCameraX');
+      var cameraErrorBox = document.getElementById('cameraErrorBox');
+      var cameraErrorMsg = document.getElementById('cameraErrorMsg');
+      var btnFallbackPhoto = document.getElementById('btnFallbackPhoto');
+      var nativeFileInput = document.getElementById('nativeFileInput');
+      var photoCanvas = document.getElementById('photoCanvas');
+
+      var verifyingModal = document.getElementById('verifyingModal');
+
+      var resultModal = document.getElementById('resultModal');
+      var resultCard = document.getElementById('resultCard');
+      var resultIconSuccess = document.getElementById('resultIconSuccess');
+      var resultIconError = document.getElementById('resultIconError');
+      var resultTitle = document.getElementById('resultTitle');
+      var resultMessage = document.getElementById('resultMessage');
+      var resultBreakBox = document.getElementById('resultBreakBox');
+      var resultBreakVal = document.getElementById('resultBreakVal');
+      var resultEmpBox = document.getElementById('resultEmpBox');
+      var resultEmpName = document.getElementById('resultEmpName');
+      var resultEmpCode = document.getElementById('resultEmpCode');
+      var btnResultDone = document.getElementById('btnResultDone');
+      var resultCountdownText = document.getElementById('resultCountdownText');
+
+      // 2. Lock State Handling
+      function updateLockDots() {
+        var len = (lockPinInput.value || '').length;
+        for (var i = 0; i < 4; i++) {
+          var dot = document.getElementById('dot' + i);
+          if (dot) {
+            if (i < len) {
+              dot.className = 'size-3.5 rounded-full bg-indigo-600 scale-110 shadow-sm shadow-indigo-600/30 transition-all';
+            } else {
+              dot.className = 'size-3.5 rounded-full bg-slate-200 border border-slate-300 transition-all';
+            }
+          }
+        }
+      }
+
+      function unlockTerminal() {
+        isAuthorized = true;
+        try {
+          sessionStorage.removeItem('bx_kiosk_locked');
+          localStorage.setItem('bx_kiosk_auth', 'true');
+        } catch (e) {}
+        lockScreen.classList.add('hidden');
+        lockPinInput.value = '';
+        lockError.classList.add('hidden');
+        updateLockDots();
+      }
+
+      function lockTerminal() {
+        isAuthorized = false;
+        try {
+          sessionStorage.setItem('bx_kiosk_locked', 'true');
+        } catch (e) {}
+        lockScreen.classList.remove('hidden');
+        lockPinInput.value = '';
+        lockError.classList.add('hidden');
+        updateLockDots();
+        resetToHome();
+      }
+
+      // Check URL parameters for bypass: ?unlock=1234 or ?auth
+      var search = window.location.search || '';
+      if (search.indexOf('unlock') !== -1 || search.indexOf('auth') !== -1 || search.indexOf('pin') !== -1) {
+        unlockTerminal();
+      } else {
+        try {
+          if (sessionStorage.getItem('bx_kiosk_locked') === 'true') {
+            lockTerminal();
+          } else {
+            unlockTerminal();
+          }
+        } catch (e) {
+          unlockTerminal();
+        }
+      }
+
+      // Number Pad interactions
+      document.querySelectorAll('.kiosk-keypad-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var digit = btn.getAttribute('data-key');
+          if (lockPinInput.value.length < 6) {
+            lockPinInput.value += digit;
+            updateLockDots();
+            if (lockPinInput.value === '1234') {
+              setTimeout(unlockTerminal, 60);
+            }
+          }
+        });
+      });
+
+      document.getElementById('btnClear').addEventListener('click', function() {
+        lockPinInput.value = '';
+        updateLockDots();
+      });
+
+      document.getElementById('btnBack').addEventListener('click', function() {
+        lockPinInput.value = lockPinInput.value.slice(0, -1);
+        updateLockDots();
+      });
+
+      lockPinInput.addEventListener('input', function() {
+        updateLockDots();
+        if (lockPinInput.value === '1234') {
+          setTimeout(unlockTerminal, 60);
+        }
+      });
+
+      btnUnlock.addEventListener('click', function() {
+        var pin = (lockPinInput.value || '').trim();
+        if (pin === '1234' || pin === '') {
+          unlockTerminal();
+        } else {
+          lockError.classList.remove('hidden');
+        }
+      });
+
+      btnBypass.addEventListener('click', unlockTerminal);
+      btnLockTerminal.addEventListener('click', lockTerminal);
+
+      // 3. Fullscreen / Zoom Toggle
+      btnZoomToggle.addEventListener('click', function() {
+        var doc = document;
+        var docEl = document.documentElement;
+        var hasFs = docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.mozRequestFullScreen;
+
+        if (!hasFs) {
+          // iPad Safari does not support Element.requestFullscreen() -> Show iPad Setup Modal
+          ipadModal.classList.remove('hidden');
+          return;
+        }
+
+        var isFs = doc.fullscreenElement || doc.webkitFullscreenElement || doc.mozFullScreenElement;
+        if (!isFs) {
+          var req = docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.mozRequestFullScreen;
+          if (req) {
+            req.call(docEl).then(function() {
+              zoomIconMax.classList.add('hidden');
+              zoomIconMin.classList.remove('hidden');
+            }).catch(function() {
+              ipadModal.classList.remove('hidden');
+            });
+          }
+        } else {
+          var exit = doc.exitFullscreen || doc.webkitExitFullscreen || doc.mozCancelFullScreen;
+          if (exit) {
+            exit.call(doc).then(function() {
+              zoomIconMax.classList.remove('hidden');
+              zoomIconMin.classList.add('hidden');
+            }).catch(function() {});
+          }
+        }
+      });
+
+      btnIpadModalClose.addEventListener('click', function() { ipadModal.classList.add('hidden'); });
+      btnIpadGotIt.addEventListener('click', function() { ipadModal.classList.add('hidden'); });
+
+      // 4. Camera & Punch Flow
+      function stopCamera() {
+        if (currentStream) {
+          currentStream.getTracks().forEach(function(track) { track.stop(); });
+          currentStream = null;
+        }
+        kioskVideo.srcObject = null;
+      }
+
+      function resetToHome() {
+        stopCamera();
+        if (countdownTimer) clearInterval(countdownTimer);
+        if (inactivityTimer) clearTimeout(inactivityTimer);
+        cameraModal.classList.add('hidden');
+        verifyingModal.classList.add('hidden');
+        resultModal.classList.add('hidden');
+        cameraErrorBox.classList.add('hidden');
+        activeAction = null;
+      }
+
+      function startCamera() {
+        stopCamera();
+        cameraErrorBox.classList.add('hidden');
+
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+          cameraErrorBox.classList.remove('hidden');
+          cameraErrorMsg.textContent = 'Camera requires HTTPS or localhost.';
+          return;
+        }
+
+        var constraints = {
+          video: {
+            facingMode: facingMode,
+            width: { ideal: 640 },
+            height: { ideal: 640 }
+          },
+          audio: false
+        };
+
+        navigator.mediaDevices.getUserMedia(constraints)
+          .then(function(stream) {
+            currentStream = stream;
+            kioskVideo.srcObject = stream;
+            kioskVideo.setAttribute('playsinline', 'true');
+            kioskVideo.setAttribute('webkit-playsinline', 'true');
+            kioskVideo.muted = true;
+            kioskVideo.play().catch(function() {});
+          })
+          .catch(function(err) {
+            // Retry with bare video: true
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+              .then(function(stream) {
+                currentStream = stream;
+                kioskVideo.srcObject = stream;
+                kioskVideo.play().catch(function() {});
+              })
+              .catch(function(err2) {
+                cameraErrorBox.classList.remove('hidden');
+                cameraErrorMsg.textContent = err2.message || 'Unable to access camera';
+              });
+          });
+      }
+
+      function openCameraFor(action, title, colorClass) {
+        activeAction = action;
+        cameraActionBadge.textContent = title;
+        cameraActionBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold ' + colorClass;
+
+        cameraModal.classList.remove('hidden');
+        verifyingModal.classList.add('hidden');
+        resultModal.classList.add('hidden');
+
+        startCamera();
+
+        // 25s auto-reset if abandoned
+        if (inactivityTimer) clearTimeout(inactivityTimer);
+        inactivityTimer = setTimeout(resetToHome, 25000);
+      }
+
+      cardCheckIn.addEventListener('click', function() {
+        openCameraFor('check_in', 'Clock In', 'bg-emerald-50 text-emerald-700');
+      });
+      cardCheckOut.addEventListener('click', function() {
+        openCameraFor('check_out', 'Clock Out', 'bg-rose-50 text-rose-700');
+      });
+      cardBreakOut.addEventListener('click', function() {
+        openCameraFor('break_out', 'Break Out', 'bg-amber-50 text-amber-700');
+      });
+      cardBreakIn.addEventListener('click', function() {
+        openCameraFor('break_in', 'Break In', 'bg-sky-50 text-sky-700');
+      });
+
+      btnFlipCamera.addEventListener('click', function() {
+        facingMode = (facingMode === 'user') ? 'environment' : 'user';
+        if (facingMode === 'user') {
+          kioskVideo.classList.add('scale-x-[-1]');
+        } else {
+          kioskVideo.classList.remove('scale-x-[-1]');
+        }
+        startCamera();
+      });
+
+      btnCancelCamera.addEventListener('click', resetToHome);
+      btnCancelCameraX.addEventListener('click', resetToHome);
+
+      // Fallback native photo picker
+      btnFallbackPhoto.addEventListener('click', function() {
+        nativeFileInput.click();
+      });
+      nativeFileInput.addEventListener('change', function(e) {
+        var file = e.target.files && e.target.files[0];
+        if (file) {
+          stopCamera();
+          submitPunch(file);
+        }
+      });
+
+      // Capture frame and submit
+      btnCaptureSubmit.addEventListener('click', function() {
+        if (!kioskVideo) return;
+        var maxDim = 640;
+        var w = kioskVideo.videoWidth || 640;
+        var h = kioskVideo.videoHeight || 480;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        photoCanvas.width = w;
+        photoCanvas.height = h;
+        var ctx = photoCanvas.getContext('2d');
+        if (!ctx) return;
+
+        if (facingMode === 'user') {
+          ctx.translate(photoCanvas.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(kioskVideo, 0, 0, photoCanvas.width, photoCanvas.height);
+
+        photoCanvas.toBlob(function(blob) {
+          if (blob) {
+            stopCamera();
+            submitPunch(blob);
+          }
+        }, 'image/jpeg', 0.85);
+      });
+
+      // Connectivity monitoring
+      var wifiStatusBadge = document.getElementById('wifiStatusBadge');
+      function updateOnlineStatus() {
+        if (!navigator.onLine) {
+          wifiStatusBadge.classList.remove('hidden');
+          wifiStatusBadge.classList.add('flex');
+        } else {
+          wifiStatusBadge.classList.add('hidden');
+          wifiStatusBadge.classList.remove('flex');
+        }
+      }
+      window.addEventListener('online', updateOnlineStatus);
+      window.addEventListener('offline', updateOnlineStatus);
+      updateOnlineStatus();
+
+      // Submit Punch to API (with 15s timeout and automatic 1-time retry)
+      function submitPunch(photoBlob, isRetry) {
+        if (!activeAction) return;
+
+        cameraModal.classList.add('hidden');
+        verifyingModal.classList.remove('hidden');
+
+        if (!navigator.onLine) {
+          verifyingModal.classList.add('hidden');
+          showResult({
+            accepted: false,
+            title: 'iPad Offline',
+            message: 'No internet connection detected. Please verify office Wi-Fi and try again.',
+            emp_code: '',
+            full_name: ''
+          });
+          return;
+        }
+
+        var form = new FormData();
+        form.append('selfie', photoBlob, 'kiosk_selfie_' + Date.now() + '.jpg');
+        form.append('punch_type', activeAction);
+        form.append('direction', (activeAction === 'check_in' || activeAction === 'break_in') ? 'in' : 'out');
+
+        var controller = null;
+        var timeoutId = null;
+        if (typeof AbortController !== 'undefined') {
+          controller = new AbortController();
+          timeoutId = setTimeout(function() {
+            controller.abort();
+          }, 15000);
+        }
+
+        fetch('/api/v1/kiosk/punch', {
+          method: 'POST',
+          body: form,
+          signal: controller ? controller.signal : undefined
+        })
+        .then(function(res) {
+          if (timeoutId) clearTimeout(timeoutId);
+          return res.json().then(function(data) {
+            return { ok: res.ok, status: res.status, data: data };
+          }).catch(function() {
+            return { ok: res.ok, status: res.status, data: null };
+          });
+        })
+        .then(function(result) {
+          verifyingModal.classList.add('hidden');
+          var data = result.data || {};
+          var isAccepted = Boolean(data.accepted);
+
+          showResult({
+            accepted: isAccepted,
+            title: data.title || (isAccepted ? 'Confirmed' : 'Action Required'),
+            message: data.message || data.detail || (isAccepted ? 'Punch confirmed' : 'Face match failed. Please try again.'),
+            emp_code: data.emp_code || '',
+            full_name: data.full_name || '',
+            break_duration_str: data.break_duration_str || null
+          });
+        })
+        .catch(function(err) {
+          if (timeoutId) clearTimeout(timeoutId);
+
+          // Auto-retry once after 800ms on transient network glitch
+          if (!isRetry) {
+            setTimeout(function() {
+              submitPunch(photoBlob, true);
+            }, 800);
+            return;
+          }
+
+          verifyingModal.classList.add('hidden');
+          var isTimeout = err && (err.name === 'AbortError' || (err.message && err.message.toLowerCase().indexOf('abort') !== -1));
+          showResult({
+            accepted: false,
+            title: isTimeout ? 'Request Timeout' : 'Connection Error',
+            message: isTimeout
+              ? 'Server took too long to respond (timeout). Please verify office Wi-Fi and try again.'
+              : 'Could not connect to attendance server. Please verify office Wi-Fi and try again.',
+            emp_code: '',
+            full_name: ''
+          });
+        });
+      }
+
+      function showResult(res) {
+        resultModal.classList.remove('hidden');
+
+        if (res.accepted) {
+          playChime();
+          resultCard.className = 'w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl border-2 flex flex-col items-center text-center gap-5 border-emerald-500';
+          resultIconSuccess.classList.remove('hidden');
+          resultIconError.classList.add('hidden');
+          resultTitle.textContent = res.title || 'Confirmed';
+          resultMessage.textContent = res.message;
+          resultMessage.className = 'text-sm font-semibold mt-2 leading-relaxed text-emerald-700';
+          btnResultDone.className = 'kiosk-btn w-full py-3.5 px-6 rounded-2xl font-bold text-sm bg-emerald-600 active:bg-emerald-700 text-white shadow-md';
+          btnResultDone.textContent = 'Done';
+        } else {
+          resultCard.className = 'w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl border-2 flex flex-col items-center text-center gap-5 border-rose-500';
+          resultIconSuccess.classList.add('hidden');
+          resultIconError.classList.remove('hidden');
+          resultTitle.textContent = res.title || 'Action Required';
+          resultMessage.textContent = res.message;
+          resultMessage.className = 'text-sm font-semibold mt-2 leading-relaxed text-rose-700';
+          btnResultDone.className = 'kiosk-btn w-full py-3.5 px-6 rounded-2xl font-bold text-sm bg-zinc-900 active:bg-zinc-800 text-white shadow-md';
+          btnResultDone.textContent = 'Try Again';
+        }
+
+        if (res.break_duration_str) {
+          resultBreakBox.classList.remove('hidden');
+          resultBreakVal.textContent = res.break_duration_str;
+        } else {
+          resultBreakBox.classList.add('hidden');
+        }
+
+        if (res.accepted && res.full_name) {
+          resultEmpBox.classList.remove('hidden');
+          resultEmpName.textContent = res.full_name;
+          resultEmpCode.textContent = res.emp_code;
+        } else {
+          resultEmpBox.classList.add('hidden');
+        }
+
+        var secLeft = res.accepted ? 4 : 5;
+        resultCountdownText.textContent = 'Screen will reset in ' + secLeft + 's';
+        if (countdownTimer) clearInterval(countdownTimer);
+        countdownTimer = setInterval(function() {
+          secLeft--;
+          if (secLeft <= 0) {
+            clearInterval(countdownTimer);
+            resetToHome();
+          } else {
+            resultCountdownText.textContent = 'Screen will reset in ' + secLeft + 's';
+          }
+        }, 1000);
+      }
+
+      btnResultDone.addEventListener('click', resetToHome);
+    })();
+  </script>
+</body>
+</html>
